@@ -47,6 +47,61 @@ class SEOValidator:
         if fk and fk not in content.meta_description.lower():
             issues.append("Focus keyword not in meta description")
             score -= 10
+        if fk and fk not in content.seo_title.lower():
+            issues.append("Focus keyword not in SEO title")
+            score -= 10
+        if fk and fk not in content.slug.lower():
+            issues.append("Focus keyword not in URL slug")
+            score -= 10
+        if fk and fk not in content.introduction.lower():
+            issues.append("Focus keyword not at the beginning of the content")
+            score -= 10
+        body = " ".join(section.content for section in content.sections)
+        if fk and fk not in body.lower():
+            issues.append("Focus keyword not in the content")
+            score -= 10
+
+        # Focus keyword is set
+        if not fk:
+            issues.append("No focus keyword set for this content")
+            score -= 10
+
+        # Focus keyword in subheadings (H2, H3, etc.)
+        headings = [s.heading for s in content.sections]
+        for s in content.sections:
+            headings.extend(s.subheadings)
+        if fk and not any(fk in h.lower() for h in headings):
+            issues.append("Focus keyword not in any subheading (H2, H3, etc.)")
+            score -= 10
+
+        # Keyword density around 1%
+        all_text = content.introduction + " " + content.conclusion + " " + body
+        word_count = len(all_text.split())
+        if word_count > 0 and fk:
+            kw_count = len(re.findall(re.escape(fk), all_text.lower()))
+            density = (kw_count / word_count) * 100
+            if density == 0:
+                issues.append("Keyword density is 0%. Use the focus keyword in the content.")
+                score -= 10
+            elif density > 3:
+                issues.append(f"Keyword density too high ({density:.1f}%). Aim for around 1%.")
+                score -= 5
+
+        # Outbound links
+        has_outbound = bool(content.cta_link and content.cta_link.startswith("http"))
+        if not has_outbound:
+            for s in content.sections:
+                if s.product_link and s.product_link.startswith("http"):
+                    has_outbound = True
+                    break
+        if not has_outbound:
+            for s in content.sections:
+                if 'href="http' in s.content:
+                    has_outbound = True
+                    break
+        if not has_outbound:
+            issues.append("No outbound links found. Link out to external resources.")
+            score -= 10
 
         # Heading structure
         if not content.sections:

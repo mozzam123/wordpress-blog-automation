@@ -218,9 +218,10 @@ class WorkflowOrchestrator:
             if meta_bits:
                 parts.append(f"<p>{' | '.join(meta_bits)}</p>")
             if section.cover_image:
+                alt_text = f"{content.focus_keyword} {section.heading} cover".strip()
                 parts.append(
                     f'<img src="{section.cover_image}" '
-                    f'alt="{section.heading} cover" '
+                    f'alt="{alt_text}" '
                     f'style="max-width:100%;height:auto;display:block;margin:1em 0;">'
                 )
             if section.content:

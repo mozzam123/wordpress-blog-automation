@@ -52,11 +52,11 @@ Source URLs:
 
 Return ONLY a valid JSON object with these exact keys:
 - title: compelling blog post title, include the main keyword and a hook, under 60 characters
-- seo_title: SEO title under 60 characters
-- slug: URL-friendly slug (lowercase, hyphens)
-- meta_description: under 160 characters
+- seo_title: SEO title under 60 characters, include the focus keyword
+- slug: URL-friendly slug (lowercase, hyphens), include the focus keyword
+- meta_description: under 160 characters, include the focus keyword
 - focus_keyword: primary SEO keyword
-- introduction: 80-120 words, state the keyword in the first 100 words, say what the reader will get, hint at the payoff, do not open with fluff like "Books are wonderful."
+- introduction: 80-120 words, start with the focus keyword at the beginning, say what the reader will get, hint at the payoff, do not open with fluff like "Books are wonderful."
 - quick_pick: array of 3-5 short strings for a "top picks at a glance" summary near the top
 - sections: array of objects, one per book or section, each with:
   - heading: H2 like "1. Title by Author"
@@ -67,7 +67,7 @@ Return ONLY a valid JSON object with these exact keys:
   - product_link: URL to the product page on your store
   - cover_image: URL to a book cover image (empty string if none)
   - subheadings: array of H3 sub-section headings (only when needed)
-  - content: main body text for this section
+  - content: main body text for this section, use the focus keyword naturally
 - faq: array of 3-5 objects, each with "question" and "answer" (40-60 words each)
 - conclusion: short recap paragraph
 - cta_link: URL to the relevant collection page
@@ -75,6 +75,12 @@ Return ONLY a valid JSON object with these exact keys:
 - tags: array of relevant tags
 - excerpt: short excerpt under 55 words
 - sources: array of source URLs from the research above
+
+SEO requirements:
+- Use the focus keyword in at least one subheading (H2, H3, etc.).
+- Aim for around 1% keyword density in the body content.
+- Include outbound links to external resources.
+- Include an image with the focus keyword as alt text.
 
 Write for book lovers in British English. Use the focus keyword naturally. Make it informative and engaging."""
 
