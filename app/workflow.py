@@ -215,11 +215,6 @@ class WorkflowOrchestrator:
                 meta_bits.append(f"<strong>Genre:</strong> {section.genre}")
             if section.page_count:
                 meta_bits.append(f"<strong>Pages:</strong> {section.page_count}")
-            if section.product_link:
-                meta_bits.append(
-                    f'<strong>Store:</strong> <a href="{section.product_link}">'
-                    f"Buy on our store</a>"
-                )
             if meta_bits:
                 parts.append(f"<p>{' | '.join(meta_bits)}</p>")
             if section.cover_image:
