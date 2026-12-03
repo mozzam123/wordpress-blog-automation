@@ -50,12 +50,22 @@ class SEOValidator:
         if fk and fk not in content.seo_title.lower():
             issues.append("Focus keyword not in SEO title")
             score -= 10
+        # Focus keyword near beginning of SEO title
+        if fk and content.seo_title:
+            seo_words = content.seo_title.lower().split()
+            beginning = " ".join(seo_words[:5])
+            if fk not in beginning:
+                issues.append("Focus keyword not near the beginning of SEO title")
+                score -= 5
         if fk and fk not in content.slug.lower():
             issues.append("Focus keyword not in URL slug")
             score -= 10
-        if fk and fk not in content.introduction.lower():
-            issues.append("Focus keyword not at the beginning of the content")
-            score -= 10
+        if fk:
+            intro_words = content.introduction.lower().split()
+            beginning = " ".join(intro_words[: len(fk.split())])
+            if fk not in beginning:
+                issues.append("Focus keyword not at the beginning of the content")
+                score -= 10
         body = " ".join(section.content for section in content.sections)
         if fk and fk not in body.lower():
             issues.append("Focus keyword not in the content")
@@ -133,7 +143,7 @@ class SEOValidator:
         critical = [
             i
             for i in issues
-            if any(w in i.lower() for w in ("missing", "too short", "no sections", "no source"))
+            if any(w in i.lower() for w in ("missing", "too short", "no sections", "no source", "focus keyword"))
         ]
         passed = len(critical) == 0 and score >= 60
 

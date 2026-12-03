@@ -237,10 +237,8 @@ class WorkflowOrchestrator:
 
         parts.append(f"<h2>Conclusion</h2>")
         parts.append(f"<p>{content.conclusion}</p>")
-        if content.cta_link:
-            collection = content.categories[0] if content.categories else "collection"
-            parts.append(
-                f'<p><a href="{content.cta_link}">Browse all {collection}</a></p>'
-            )
+        parts.append(
+            f'<p><a href="https://bookplanet.in/shop-by-category/">Browse all books</a></p>'
+        )
 
         return "\n".join(parts)

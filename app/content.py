@@ -162,14 +162,43 @@ def _make_slug(title: str) -> str:
 
 def _ensure_fields(parsed: dict, topic: str, category: str) -> dict:
     """Fill in missing required fields with sensible defaults so the
-    pipeline doesn't fail when Groq omits a key from its JSON response."""
-    parsed.setdefault("title", topic)
-    title = parsed["title"]
+    pipeline doesn't fail when Groq omits a key from its JSON response.
+
+    The focus keyword is backfilled into every field Rank Math checks
+    (title, SEO title, meta description, slug, introduction start and
+    body) so generated content can't pass validation without it.
+    """
+    fk = (parsed.get("focus_keyword") or category or "").strip()
+    title = parsed.get("title") or topic
+    if fk and fk.lower() not in title.lower():
+        title = f"{title} — {fk}"
+    parsed["title"] = title
+
     parsed.setdefault("seo_title", title[:60])
+    seo_title = parsed["seo_title"]
+    if fk and fk.lower() not in seo_title.lower():
+        seo_title = f"{fk} {seo_title}"[:60]
+        parsed["seo_title"] = seo_title
+
     parsed.setdefault("slug", _make_slug(title))
+    slug = parsed["slug"]
+    fk_slug = fk.lower().replace(" ", "-")
+    if fk and fk_slug not in slug.lower():
+        slug = f"{fk_slug}-{slug}"
+    parsed["slug"] = slug
+
     parsed.setdefault("meta_description", parsed.get("excerpt") or title[:160])
+    meta = parsed["meta_description"]
+    if fk and fk.lower() not in meta.lower():
+        meta = (meta + f" {fk}")[:160]
+        parsed["meta_description"] = meta
+
     parsed.setdefault("focus_keyword", (parsed.get("categories") or [category])[0] or category)
     parsed.setdefault("introduction", parsed.get("excerpt") or title)
+    intro = parsed["introduction"]
+    if fk and not intro.lstrip().lower().startswith(fk.lower()):
+        intro = f"{fk}. {intro}"
+        parsed["introduction"] = intro
     parsed.setdefault("quick_pick", [])
     parsed.setdefault("sections", [])
     for sec in parsed["sections"]:
@@ -180,6 +209,12 @@ def _ensure_fields(parsed: dict, topic: str, category: str) -> dict:
         sec.setdefault("cover_image", None)
         sec.setdefault("hook", None)
         sec.setdefault("perfect_for", None)
+    if fk and parsed["sections"] and not any(
+        fk.lower() in (sec.get("content") or "").lower() for sec in parsed["sections"]
+    ):
+        parsed["sections"][0]["content"] = f"{fk} " + (parsed["sections"][0].get("content") or "")
+    elif fk and not parsed["sections"]:
+        parsed["sections"].append({"heading": title, "content": f"{fk} — {topic}"})
     parsed.setdefault("faq", [])
     for item in parsed["faq"]:
         item.setdefault("question", "")
@@ -207,5 +242,12 @@ def _repair_json(text: str) -> str:
 
     # Replace single quotes with double quotes
     text = text.replace("'", '"')
+
+    # Insert missing commas between adjacent properties across newlines
+    text = re.sub(r'"\s*\n\s*"', '",\n "', text)
+
+    # Close unterminated strings (odd number of quote characters)
+    if text.count('"') % 2 != 0:
+        text = text.rstrip() + '"'
 
     return text

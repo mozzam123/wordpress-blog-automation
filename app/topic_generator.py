@@ -11,7 +11,7 @@ import random
 from typing import Optional
 
 from .config import Settings
-from .database import db_session, init_db
+from .database import db_session, init_db, update_topic_status
 from .models import Topic, TopicStatus
 
 
@@ -128,4 +128,22 @@ class TopicGenerator:
                         (topic_id,),
                     ).fetchone()
                     return Topic.model_validate(dict(row))
-            raise RuntimeError("No unused topics available this cycle")
+
+            # Fallback: rotate the oldest published topic back to SELECTED so
+            # the cycle never deadlocks once the finite topic pool is exhausted.
+            row = conn.execute(
+                "SELECT id, topic, category, status, created_at "
+                "FROM blog_topics WHERE status = ? ORDER BY created_at ASC LIMIT 1",
+                (TopicStatus.PUBLISHED.value,),
+            ).fetchone()
+            if row:
+                topic_id = row["id"]
+                update_topic_status(conn, topic_id, TopicStatus.SELECTED)
+                row = conn.execute(
+                    "SELECT id, topic, category, status, created_at "
+                    "FROM blog_topics WHERE id = ?",
+                    (topic_id,),
+                ).fetchone()
+                return Topic.model_validate(dict(row))
+
+            raise RuntimeError("No topics available at all")
