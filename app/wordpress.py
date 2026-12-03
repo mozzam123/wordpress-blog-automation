@@ -223,11 +223,16 @@ class WordPressClient:
         featured_media: int | None = None,
         excerpt: str | None = None,
         slug: str | None = None,
+        meta: dict[str, Any] | None = None,
     ) -> PostResponse:
         """Create a post.
 
         Defaults to :attr:`Settings.default_post_status` (draft) so experimental
         content is never published to the live site by accident.
+
+        Pass ``meta`` (e.g. Rank Math's focus-keyword key) only if the key has
+        been registered on the WordPress site via ``register_meta(..., 'show_in_rest' => true)``;
+        otherwise WordPress drops unregistered meta keys.
         """
         if status is None:
             status = self.settings.default_post_status
@@ -243,6 +248,8 @@ class WordPressClient:
             payload["excerpt"] = excerpt
         if slug is not None:
             payload["slug"] = slug
+        if meta is not None:
+            payload["meta"] = meta
 
         response = self._request("POST", "posts", json=payload)
         return PostResponse.model_validate(response)

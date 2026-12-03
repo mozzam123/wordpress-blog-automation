@@ -57,7 +57,7 @@ class SEOValidator:
             if fk not in beginning:
                 issues.append("Focus keyword not near the beginning of SEO title")
                 score -= 5
-        if fk and fk not in content.slug.lower():
+        if fk and fk.replace(" ", "-") not in content.slug.lower():
             issues.append("Focus keyword not in URL slug")
             score -= 10
         if fk:

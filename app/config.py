@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     db_path: str = "blog_automation.db"
     groq_api_key: str | None = None
     groq_model: str | None = None
+    focus_keyword_meta_key: str = "rank_math_focus_keyword"
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -152,6 +152,11 @@ class WorkflowOrchestrator:
                     excerpt=content.excerpt,
                     featured_media=featured_media_id,
                     categories=category_ids,
+                    meta=(
+                        {self.settings.focus_keyword_meta_key: content.focus_keyword}
+                        if content.focus_keyword
+                        else None
+                    ),
                 )
 
                 update_topic_status(conn, topic_id, TopicStatus.PUBLISHED)

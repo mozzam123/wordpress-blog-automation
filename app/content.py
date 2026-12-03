@@ -176,7 +176,7 @@ def _ensure_fields(parsed: dict, topic: str, category: str) -> dict:
 
     parsed.setdefault("seo_title", title[:60])
     seo_title = parsed["seo_title"]
-    if fk and fk.lower() not in seo_title.lower():
+    if fk and not seo_title.lstrip().lower().startswith(fk.lower()):
         seo_title = f"{fk} {seo_title}"[:60]
         parsed["seo_title"] = seo_title
 
@@ -215,12 +215,18 @@ def _ensure_fields(parsed: dict, topic: str, category: str) -> dict:
         parsed["sections"][0]["content"] = f"{fk} " + (parsed["sections"][0].get("content") or "")
     elif fk and not parsed["sections"]:
         parsed["sections"].append({"heading": title, "content": f"{fk} — {topic}"})
+    if fk and parsed["sections"] and not any(
+        fk.lower() in (sec.get("heading") or "").lower()
+        or any(fk.lower() in (sub or "").lower() for sub in (sec.get("subheadings") or []))
+        for sec in parsed["sections"]
+    ):
+        parsed["sections"][0]["heading"] = f"{fk}: {(parsed['sections'][0].get('heading') or title)}"
     parsed.setdefault("faq", [])
     for item in parsed["faq"]:
         item.setdefault("question", "")
         item.setdefault("answer", "")
     parsed.setdefault("conclusion", parsed.get("excerpt") or title)
-    parsed.setdefault("cta_link", "")
+    parsed["cta_link"] = parsed.get("cta_link") or "https://bookplanet.in/shop-by-category/"
     return parsed
 
 
