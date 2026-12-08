@@ -14,6 +14,7 @@ class TopicStatus(str, Enum):
     VALIDATED = "VALIDATED"
     PUBLISHED = "PUBLISHED"
     FAILED = "FAILED"
+    DRAFT = "DRAFT"
 
 
 class TopicBase(BaseModel):

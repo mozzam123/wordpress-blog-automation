@@ -1,0 +1,63 @@
+name: Publish blog post
+
+on:
+  schedule:
+    # 04:30 UTC = 10:00 IST, every Sunday
+    - cron: "30 4 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      WP_SITE_URL: ${{ secrets.WP_SITE_URL }}
+      WP_USERNAME: ${{ secrets.WP_USERNAME }}
+      WP_APP_PASSWORD: ${{ secrets.WP_APP_PASSWORD }}
+      WP_GROQ_API_KEY: ${{ secrets.WP_GROQ_API_KEY }}
+      WP_DEFAULT_POST_STATUS: draft
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Create virtualenv
+        run: python3 -m venv .venv
+
+      - name: Install dependencies
+        run: .venv/bin/pip install -r requirements.txt
+
+      - name: Write environment file
+        run: |
+          cat > .env <<EOF
+          WP_SITE_URL=${WP_SITE_URL}
+          WP_USERNAME=${WP_USERNAME}
+          WP_APP_PASSWORD=${WP_APP_PASSWORD}
+          WP_GROQ_API_KEY=${WP_GROQ_API_KEY}
+          WP_DEFAULT_POST_STATUS=draft
+          EOF
+
+      - name: Run publish cycle
+        run: ./run_scheduled.sh --publish
+
+      - name: Persist database
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f blog_automation.db
+          git commit -m "chore: update blog_automation.db after publish run" || true
+          git push
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: automation-logs
+          path: logs/
+          retention-days: 7

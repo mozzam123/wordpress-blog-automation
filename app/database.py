@@ -92,6 +92,17 @@ def get_pending_topic(conn: sqlite3.Connection) -> dict | None:
     return dict(row) if row else None
 
 
+def get_post_record(conn: sqlite3.Connection, topic_id: int) -> dict | None:
+    """Fetch the latest post record for a topic, if any."""
+    row = conn.execute(
+        "SELECT id, topic_id, title, wordpress_post_id, status, error_message, "
+        "created_at, published_at "
+        "FROM blog_posts WHERE topic_id = ? ORDER BY id DESC LIMIT 1",
+        (topic_id,),
+    ).fetchone()
+    return dict(row) if row else None
+
+
 def create_post_record(
     conn: sqlite3.Connection,
     topic_id: int,

@@ -3,7 +3,7 @@
 # Intended for cron. Runs from the project root so Settings() picks up .env.
 set -euo pipefail
 
-PROJECT_DIR="/Users/mozzaminamdar/Dev/wordpress-blog-automation"
+PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$PROJECT_DIR"
 
 LOG_DIR="logs"

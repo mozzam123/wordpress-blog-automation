@@ -14,6 +14,7 @@ from .database import (
     create_post_record,
     db_session,
     get_pending_topic,
+    get_post_record,
     get_topic,
     update_post_record,
     update_topic_status,
@@ -144,6 +145,21 @@ class WorkflowOrchestrator:
                 if blog_id is not None and blog_id not in category_ids:
                     category_ids.append(blog_id)
 
+                # Duplicate guard: if a previous run already created a WordPress
+                # post for this topic (e.g. the cycle was retried), reuse the
+                # existing post instead of publishing a duplicate.
+                existing = get_post_record(conn, topic_id)
+                if existing and existing.get("wordpress_post_id"):
+                    logger.info(
+                        "Topic id=%s already published as post id=%s — skipping",
+                        topic_id,
+                        existing["wordpress_post_id"],
+                    )
+                    update_topic_status(conn, topic_id, TopicStatus.PUBLISHED)
+                    result["status"] = "published"
+                    result["post_id"] = existing["wordpress_post_id"]
+                    return result
+
                 status = "publish" if publish else self.settings.default_post_status
                 wp_post = self.wp_client.create_post(
                     title=content.title,
@@ -159,7 +175,8 @@ class WorkflowOrchestrator:
                     ),
                 )
 
-                update_topic_status(conn, topic_id, TopicStatus.PUBLISHED)
+                db_status = TopicStatus.PUBLISHED if publish else TopicStatus.DRAFT
+                update_topic_status(conn, topic_id, db_status)
                 create_post_record(
                     conn,
                     topic_id=topic_id,
@@ -169,8 +186,8 @@ class WorkflowOrchestrator:
                     meta_description=content.meta_description,
                     featured_image_id=featured_media_id,
                     wordpress_post_id=wp_post.id,
-                    status=TopicStatus.PUBLISHED,
-                    published_at=datetime.now(timezone.utc),
+                    status=db_status,
+                    published_at=datetime.now(timezone.utc) if publish else None,
                 )
 
                 result["status"] = "published"
