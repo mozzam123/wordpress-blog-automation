@@ -149,7 +149,11 @@ class WorkflowOrchestrator:
                 # post for this topic (e.g. the cycle was retried), reuse the
                 # existing post instead of publishing a duplicate.
                 existing = get_post_record(conn, topic_id)
-                if existing and existing.get("wordpress_post_id"):
+                if (
+                    existing
+                    and existing.get("wordpress_post_id")
+                    and existing.get("status") == TopicStatus.PUBLISHED.value
+                ):
                     logger.info(
                         "Topic id=%s already published as post id=%s — skipping",
                         topic_id,

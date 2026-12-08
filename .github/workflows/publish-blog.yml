@@ -17,6 +17,7 @@ jobs:
       WP_USERNAME: ${{ secrets.WP_USERNAME }}
       WP_APP_PASSWORD: ${{ secrets.WP_APP_PASSWORD }}
       WP_GROQ_API_KEY: ${{ secrets.WP_GROQ_API_KEY }}
+      WP_GROQ_MODEL: ${{ vars.WP_GROQ_MODEL || 'openai/gpt-oss-20b' }}
       WP_DEFAULT_POST_STATUS: draft
     steps:
       - name: Checkout repository
@@ -40,11 +41,17 @@ jobs:
           WP_USERNAME=${WP_USERNAME}
           WP_APP_PASSWORD=${WP_APP_PASSWORD}
           WP_GROQ_API_KEY=${WP_GROQ_API_KEY}
+          WP_GROQ_MODEL=${WP_GROQ_MODEL}
           WP_DEFAULT_POST_STATUS=draft
           EOF
 
-      - name: Run publish cycle
+      - name: Run publish cycle (scheduled — publishes live)
+        if: github.event_name == 'schedule'
         run: ./run_scheduled.sh --publish
+
+      - name: Run publish cycle (manual — creates a draft)
+        if: github.event_name == 'workflow_dispatch'
+        run: ./run_scheduled.sh
 
       - name: Persist database
         run: |

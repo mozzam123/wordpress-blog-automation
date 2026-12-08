@@ -30,7 +30,7 @@ class ContentGenerator:
         if not self.api_key:
             raise ValueError("GROQ_API_KEY is required for content generation")
         self.api_url = "https://api.groq.com/openai/v1/chat/completions"
-        self.model = settings.groq_model or "llama-3.1-8b-instant"
+        self.model = settings.groq_model or "openai/gpt-oss-20b"
 
     def generate(
         self, topic: str, category: str, research: ResearchResult
@@ -109,15 +109,24 @@ Write for book lovers in British English. Use the focus keyword naturally. Make 
                 response.raise_for_status()
                 break
             except requests.RequestException as exc:
+                response = getattr(exc, "response", None)
+                if response is not None:
+                    # Log the upstream error body for debugging, but never the
+                    # request headers (which carry the API key).
+                    body = (response.text or "")[:500]
+                    logger.error(
+                        "Groq API returned HTTP %s: %s",
+                        response.status_code,
+                        body,
+                    )
                 if (
                     attempt < MAX_RETRIES
-                    and getattr(exc, "response", None) is not None
-                    and exc.response.status_code in (429, 500, 502, 503, 504)
+                    and response is not None
+                    and response.status_code in (429, 500, 502, 503, 504)
                 ):
                     wait = BACKOFF_BASE ** attempt
                     logger.warning(
-                        "Groq API returned %s, retrying in %ds (attempt %d/%d)",
-                        exc.response.status_code,
+                        "Retrying in %ds (attempt %d/%d)",
                         wait,
                         attempt,
                         MAX_RETRIES,

@@ -137,6 +137,7 @@ def main(argv: list[str] | None = None) -> int:
             logger.info("Post URL: %s", result["wp_url"])
         if result.get("error"):
             logger.error("Cycle error: %s", result["error"])
+            return 1
         return 0
 
     client = WordPressClient(settings)
