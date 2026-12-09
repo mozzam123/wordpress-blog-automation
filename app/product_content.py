@@ -99,13 +99,45 @@ confirms it."""
             "max_tokens": 4000,
         }
 
+        parsed = None
         for attempt in range(1, MAX_RETRIES + 1):
             try:
                 response = requests.post(
                     self.api_url, headers=headers, json=payload, timeout=90
                 )
                 response.raise_for_status()
-                break
+
+                data = response.json()
+                content_text = data["choices"][0]["message"]["content"].strip()
+
+                if content_text.startswith("```json"):
+                    content_text = content_text[7:]
+                if content_text.startswith("```"):
+                    content_text = content_text[3:]
+                if content_text.endswith("```"):
+                    content_text = content_text[:-3]
+                content_text = content_text.strip()
+
+                try:
+                    parsed = json.loads(content_text)
+                except json.JSONDecodeError:
+                    if attempt < MAX_RETRIES:
+                        logger.warning(
+                            "Groq JSON parse failed on attempt %d/%d, retrying",
+                            attempt,
+                            MAX_RETRIES,
+                        )
+                        time.sleep(BACKOFF_BASE ** attempt)
+                        continue
+                    logger.error(
+                        "Failed to parse Groq JSON response after %d attempts",
+                        MAX_RETRIES,
+                    )
+                    logger.debug("Raw response: %s", content_text[:2000])
+                    raise
+
+                break  # Success — parsed JSON successfully
+
             except requests.RequestException as exc:
                 if (
                     attempt < MAX_RETRIES
@@ -123,22 +155,5 @@ confirms it."""
                     time.sleep(wait)
                     continue
                 raise
-
-        data = response.json()
-        content_text = data["choices"][0]["message"]["content"].strip()
-
-        if content_text.startswith("```json"):
-            content_text = content_text[7:]
-        if content_text.startswith("```"):
-            content_text = content_text[3:]
-        if content_text.endswith("```"):
-            content_text = content_text[:-3]
-        content_text = content_text.strip()
-
-        try:
-            parsed = json.loads(content_text)
-        except json.JSONDecodeError:
-            logger.error("Failed to parse product article JSON response")
-            raise
 
         return BlogContent(**parsed)

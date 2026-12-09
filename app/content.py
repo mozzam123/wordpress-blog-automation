@@ -101,18 +101,54 @@ Write for book lovers in British English. Use the focus keyword naturally. Make 
             "max_tokens": 4000,
         }
 
+        parsed = None
         for attempt in range(1, MAX_RETRIES + 1):
             try:
                 response = requests.post(
                     self.api_url, headers=headers, json=payload, timeout=90
                 )
                 response.raise_for_status()
-                break
+
+                data = response.json()
+                content_text = data["choices"][0]["message"]["content"].strip()
+
+                # Strip markdown code fences if present
+                if content_text.startswith("```json"):
+                    content_text = content_text[7:]
+                if content_text.startswith("```"):
+                    content_text = content_text[3:]
+                if content_text.endswith("```"):
+                    content_text = content_text[:-3]
+                content_text = content_text.strip()
+
+                # Try to parse JSON; retry the whole call if it fails
+                try:
+                    parsed = json.loads(content_text)
+                except json.JSONDecodeError:
+                    repaired = _repair_json(content_text)
+                    try:
+                        parsed = json.loads(repaired)
+                    except json.JSONDecodeError:
+                        if attempt < MAX_RETRIES:
+                            logger.warning(
+                                "Groq JSON parse failed on attempt %d/%d, retrying",
+                                attempt,
+                                MAX_RETRIES,
+                            )
+                            time.sleep(BACKOFF_BASE ** attempt)
+                            continue
+                        logger.error(
+                            "Failed to parse Groq JSON response after %d attempts",
+                            MAX_RETRIES,
+                        )
+                        logger.debug("Raw response: %s", content_text[:2000])
+                        raise
+
+                break  # Success — parsed JSON successfully
+
             except requests.RequestException as exc:
                 response = getattr(exc, "response", None)
                 if response is not None:
-                    # Log the upstream error body for debugging, but never the
-                    # request headers (which carry the API key).
                     body = (response.text or "")[:500]
                     logger.error(
                         "Groq API returned HTTP %s: %s",
@@ -133,30 +169,6 @@ Write for book lovers in British English. Use the focus keyword naturally. Make 
                     )
                     time.sleep(wait)
                     continue
-                raise
-
-        data = response.json()
-        content_text = data["choices"][0]["message"]["content"].strip()
-
-        # Strip markdown code fences if present
-        if content_text.startswith("```json"):
-            content_text = content_text[7:]
-        if content_text.startswith("```"):
-            content_text = content_text[3:]
-        if content_text.endswith("```"):
-            content_text = content_text[:-3]
-        content_text = content_text.strip()
-
-        try:
-            parsed = json.loads(content_text)
-        except json.JSONDecodeError:
-            # LLM output is often imperfect JSON. Try to repair common issues.
-            repaired = _repair_json(content_text)
-            try:
-                parsed = json.loads(repaired)
-            except json.JSONDecodeError as exc:
-                logger.error("Failed to parse Groq JSON response: %s", exc)
-                logger.debug("Raw response: %s", content_text[:2000])
                 raise
 
         parsed = _ensure_fields(parsed, topic, category)
@@ -260,6 +272,10 @@ def _repair_json(text: str) -> str:
 
     # Insert missing commas between adjacent properties across newlines
     text = re.sub(r'"\s*\n\s*"', '",\n "', text)
+    text = re.sub(r'"\s*\n\s*}', '"\n}', text)
+    text = re.sub(r'"\s*\n\s*]', '"\n]', text)
+    text = re.sub(r'}\s*\n\s*"', '},\n "', text)
+    text = re.sub(r']\s*\n\s*"', '],\n "', text)
 
     # Close unterminated strings (odd number of quote characters)
     if text.count('"') % 2 != 0:
