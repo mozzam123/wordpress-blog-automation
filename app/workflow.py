@@ -118,10 +118,13 @@ class WorkflowOrchestrator:
                 # ------------------------------------------------------------------
                 if article_type == ArticleType.PRODUCT_FOCUSED.value:
                     logger.info("Running product-focused article pipeline")
-                    wc_client = WooCommerceClient(settings)
-                    products = wc_client.get_published_products()
+                    wc_client = WooCommerceClient(self.settings)
+                    products_raw = wc_client.get_published_products()
+                    # Convert pydantic models to dicts so downstream code can
+                    # access fields with dict-style lookup.
+                    products = [p.model_dump() for p in products_raw]
 
-                    selector = ProductSelector(settings)
+                    selector = ProductSelector(self.settings)
                     selection = selector.select_products(products)
                     if not selection:
                         logger.warning(
@@ -142,7 +145,7 @@ class WorkflowOrchestrator:
                     topic_id = None
                     topic_row = {"topic": theme, "category": "Books"}
 
-                    generator = ProductArticleGenerator(settings)
+                    generator = ProductArticleGenerator(self.settings)
                     content = generator.generate(theme, selected_products)
 
                     # Match generated sections to actual WooCommerce products by

@@ -40,8 +40,9 @@ class ProductArticleGenerator:
     ) -> BlogContent:
         """Generate a product-focused article around the selected products."""
         product_details = "\n".join(
-            f"- {p['name']}: {(p.get('short_description') or p.get('description') or '')[:200]} "
+            f"- {p['name']}: {(p.get('short_description') or p.get('description') or '')[:500]} "
             f"(Author: {p.get('author', 'Unknown')}, Price: {p.get('price', 'N/A')}, "
+            f"Categories: {', '.join(p.get('categories', []))}, "
             f"Product ID: {p.get('id', 'unknown')})"
             for p in products
         )

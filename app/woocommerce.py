@@ -184,10 +184,10 @@ class WooCommerceClient:
             # point to the friend's actual store, not whatever domain WooCommerce
             # is configured with (e.g. example.com). The WooCommerce permalink
             # path is preserved.
-            if permalink and settings.site_url:
+            if permalink and self.settings.site_url:
                 original_host = urlparse(permalink).netloc
                 parsed = urlparse(permalink)
-                site = urlparse(settings.site_url)
+                site = urlparse(self.settings.site_url)
                 permalink = urlunparse((
                     site.scheme or "https",
                     site.netloc,
