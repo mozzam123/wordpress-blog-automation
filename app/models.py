@@ -68,6 +68,7 @@ class Section(BaseModel):
     cover_image: str | None = None
     hook: str | None = None
     perfect_for: str | None = None
+    product_id: int | None = None
 
 
 class BlogContent(BaseModel):

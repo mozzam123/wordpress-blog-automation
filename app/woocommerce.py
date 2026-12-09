@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import logging
 from typing import Any
+from urllib.parse import urlparse, urlunparse
 
 import requests
 from pydantic import BaseModel, Field
@@ -178,6 +179,27 @@ class WooCommerceClient:
             name = item.get("name") or ""
             slug = item.get("slug") or ""
             permalink = item.get("permalink") or ""
+
+            # Override the domain with the configured site URL so product links
+            # point to the friend's actual store, not whatever domain WooCommerce
+            # is configured with (e.g. example.com). The WooCommerce permalink
+            # path is preserved.
+            if permalink and settings.site_url:
+                original_host = urlparse(permalink).netloc
+                parsed = urlparse(permalink)
+                site = urlparse(settings.site_url)
+                permalink = urlunparse((
+                    site.scheme or "https",
+                    site.netloc,
+                    parsed.path,
+                    parsed.params,
+                    parsed.query,
+                    parsed.fragment,
+                ))
+                logger.info(
+                    "Product id=%s slug=%s: permalink hostname %s -> %s",
+                    product_id, slug, original_host, site.netloc,
+                )
 
             # Skip products without a usable URL or name
             if not product_id or not name or not permalink:

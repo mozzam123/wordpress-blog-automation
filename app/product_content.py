@@ -42,7 +42,7 @@ class ProductArticleGenerator:
         product_details = "\n".join(
             f"- {p['name']}: {(p.get('short_description') or p.get('description') or '')[:200]} "
             f"(Author: {p.get('author', 'Unknown')}, Price: {p.get('price', 'N/A')}, "
-            f"Link: {p.get('permalink', '')})"
+            f"Product ID: {p.get('id', 'unknown')})"
             for p in products
         )
 
@@ -65,21 +65,20 @@ Return ONLY a valid JSON object with these exact keys:
   - perfect_for: "Perfect for readers who like..." phrasing
   - genre: genre name
   - content: main body text for this section
-  - product_link: URL to the WooCommerce product page
-  - cover_image: URL to the book cover image
+  - product_id: the WooCommerce product ID this section is about (integer)
   - author: book author
 - faq: array of 3-5 objects, each with "question" and "answer"
 - conclusion: short recap paragraph encouraging readers to explore the books
-- cta_link: URL to a product page
 - categories: array of category names (include "Books")
 - tags: array of relevant tags
 - excerpt: short excerpt under 55 words
-- sources: array of source URLs (the product links)
+- sources: array of relevant reference URLs (not product page URLs)
 
 Write genuine reading recommendations, not just advertisements. Do not invent reviews,
 ratings, awards, or plot details. Use available product data as the source of truth.
-Include each book's actual product link and cover image.
-Do not claim a book is discounted or at a particular price unless the product data
+Do not generate product page URLs, CTA links, or cover image URLs — those will be
+matched to the actual WooCommerce products by product ID. Do not claim a book is
+discounted or at a particular price unless the product data
 confirms it."""
 
         headers = {

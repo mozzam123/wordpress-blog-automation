@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
+from urllib.parse import urlparse
 
 from .config import Settings
 from .database import (
@@ -143,6 +144,63 @@ class WorkflowOrchestrator:
 
                     generator = ProductArticleGenerator(settings)
                     content = generator.generate(theme, selected_products)
+
+                    # Match generated sections to actual WooCommerce products by
+                    # product ID. Product links and cover images come from the
+                    # trusted WooCommerce record, never from AI-generated content.
+                    product_map = {p["id"]: p for p in selected_products}
+                    for section in content.sections:
+                        pid = section.product_id
+                        if pid is None or pid not in product_map:
+                            logger.error(
+                                "Section %r could not be matched to a selected "
+                                "WooCommerce product (product_id=%s)",
+                                section.heading, pid,
+                            )
+                            result["status"] = "failed"
+                            result["error"] = (
+                                f"Section '{section.heading}' could not be matched "
+                                f"to a selected WooCommerce product"
+                            )
+                            return result
+                        product = product_map[pid]
+                        section.product_link = product.permalink
+                        section.cover_image = product.image_url
+                        logger.info(
+                            "Matched section %r to product id=%s permalink=%s",
+                            section.heading, pid, product.permalink,
+                        )
+
+                    # Validate all product URLs use the canonical domain before
+                    # publishing. Reject unexpected domains and non-HTTPS links.
+                    site_host = urlparse(settings.site_url).netloc
+                    url_issues = []
+                    for section in content.sections:
+                        if section.product_link:
+                            parsed = urlparse(section.product_link)
+                            if parsed.scheme != "https":
+                                url_issues.append(
+                                    f"Product link is not HTTPS: {section.product_link}"
+                                )
+                            if parsed.netloc != site_host:
+                                url_issues.append(
+                                    f"Product link hostname mismatch: "
+                                    f"{section.product_link}"
+                                )
+                    if content.cta_link:
+                        parsed = urlparse(content.cta_link)
+                        if parsed.scheme != "https":
+                            url_issues.append(
+                                f"CTA link is not HTTPS: {content.cta_link}"
+                            )
+                        if parsed.netloc != site_host:
+                            url_issues.append(
+                                f"CTA link hostname mismatch: {content.cta_link}"
+                            )
+                    if url_issues:
+                        result["status"] = "failed"
+                        result["error"] = "; ".join(url_issues)
+                        return result
 
                     result["product_ids"] = ",".join(
                         str(p["id"]) for p in selected_products
@@ -380,8 +438,9 @@ class WorkflowOrchestrator:
 
         parts.append(f"<h2>Conclusion</h2>")
         parts.append(f"<p>{content.conclusion}</p>")
+        shop_url = f"{self.settings.site_url.rstrip('/')}/shop-by-category/"
         parts.append(
-            f'<p><a href="https://bookplanet.in/shop-by-category/">Browse all books</a></p>'
+            f'<p><a href="{shop_url}">Browse all books</a></p>'
         )
 
         return "\n".join(parts)
