@@ -19,6 +19,9 @@ jobs:
       WP_GROQ_API_KEY: ${{ secrets.WP_GROQ_API_KEY }}
       WP_GROQ_MODEL: ${{ vars.WP_GROQ_MODEL || 'openai/gpt-oss-20b' }}
       WP_DEFAULT_POST_STATUS: draft
+      WP_WC_CONSUMER_KEY: ${{ secrets.WP_WC_CONSUMER_KEY }}
+      WP_WC_CONSUMER_SECRET: ${{ secrets.WP_WC_CONSUMER_SECRET }}
+      WP_WC_API_TIMEOUT: ${{ vars.WP_WC_API_TIMEOUT || '30' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -43,6 +46,9 @@ jobs:
           WP_GROQ_API_KEY=${WP_GROQ_API_KEY}
           WP_GROQ_MODEL=${WP_GROQ_MODEL}
           WP_DEFAULT_POST_STATUS=draft
+          WP_WC_CONSUMER_KEY=${WP_WC_CONSUMER_KEY}
+          WP_WC_CONSUMER_SECRET=${WP_WC_CONSUMER_SECRET}
+          WP_WC_API_TIMEOUT=${WP_WC_API_TIMEOUT}
           EOF
 
       - name: Run publish cycle (scheduled — publishes live)

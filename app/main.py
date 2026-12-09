@@ -80,6 +80,13 @@ def main(argv: list[str] | None = None) -> int:
         help="run the full publish cycle (Phase 7): topic → research → "
         "content → validate → image → publish",
     )
+    parser.add_argument(
+        "--article-type",
+        choices=["informational", "product_focused"],
+        default=None,
+        help="article type for the cycle (determined by alternating rotation "
+        "if not specified)",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -126,7 +133,9 @@ def main(argv: list[str] | None = None) -> int:
         from .workflow import WorkflowOrchestrator
 
         orchestrator = WorkflowOrchestrator(settings)
-        result = orchestrator.run_cycle(publish=args.publish)
+        result = orchestrator.run_cycle(
+            publish=args.publish, article_type=args.article_type
+        )
         logger.info(
             "Cycle result: status=%s topic=%r post_id=%s",
             result.get("status"),

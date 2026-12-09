@@ -17,6 +17,11 @@ class TopicStatus(str, Enum):
     DRAFT = "DRAFT"
 
 
+class ArticleType(str, Enum):
+    INFORMATIONAL = "informational"
+    PRODUCT_FOCUSED = "product_focused"
+
+
 class TopicBase(BaseModel):
     topic: str
     category: str

@@ -19,7 +19,15 @@ from .database import (
     update_post_record,
     update_topic_status,
 )
-from .models import BlogContent, ResearchResult, Source, TopicStatus
+from .models import (
+    ArticleType,
+    BlogContent,
+    ResearchResult,
+    Source,
+    TopicStatus,
+)
+from .product_content import ProductArticleGenerator
+from .product_selector import ProductSelector
 from .topic_generator import TopicGenerator
 from .research import ResearchService
 from .providers.search import DuckDuckGoSearchProvider
@@ -27,6 +35,7 @@ from .content import ContentGenerator
 from .validator import SEOValidator
 from .image import ImageService
 from .wordpress import WordPressClient
+from .woocommerce import WooCommerceClient
 
 logger = logging.getLogger(__name__)
 
@@ -44,12 +53,44 @@ class WorkflowOrchestrator:
         self.validator = SEOValidator()
         self.image_service = ImageService(settings, self.wp_client)
 
-    def run_cycle(self, publish: bool = True) -> dict:
-        """Execute the full pipeline: topic → research → content → validate → image → publish."""
+    def _determine_article_type(self, conn) -> str:
+        """Determine the next article type by alternating rotation.
+
+        Looks at the most recently published article's type and returns the
+        opposite. If no article has been published yet, starts with
+        informational. A failed cycle never advances the rotation because only
+        published articles are considered.
+        """
+        row = conn.execute(
+            "SELECT article_type FROM blog_posts "
+            "WHERE article_type IS NOT NULL AND status = ? "
+            "ORDER BY created_at DESC LIMIT 1",
+            (TopicStatus.PUBLISHED.value,),
+        ).fetchone()
+        if not row:
+            return ArticleType.INFORMATIONAL.value
+        last_type = row["article_type"]
+        if last_type == ArticleType.INFORMATIONAL.value:
+            return ArticleType.PRODUCT_FOCUSED.value
+        return ArticleType.INFORMATIONAL.value
+
+    def run_cycle(
+        self, publish: bool = True, article_type: str | None = None
+    ) -> dict:
+        """Execute the full publishing cycle.
+
+        When ``article_type`` is not given, the next type is determined by the
+        alternating rotation stored in the database (informational → product
+        focused → informational …). A failed cycle never advances the rotation.
+        """
         result: dict = {"topic": None, "status": "failed", "post_id": None, "error": None}
 
         try:
             with db_session(self.settings) as conn:
+                # Determine article type by rotation if not explicitly given
+                if article_type is None:
+                    article_type = self._determine_article_type(conn)
+                result["article_type"] = article_type
                 # Step 1: Get or select a topic
                 topic_row = get_pending_topic(conn)
                 if not topic_row:
@@ -64,40 +105,105 @@ class WorkflowOrchestrator:
                 else:
                     topic_row = dict(topic_row)
 
-                topic_id = topic_row["id"]
-                result["topic"] = topic_row["topic"]
-                logger.info("Working on topic id=%s: %s", topic_id, topic_row["topic"])
+                topic_id = None
+                topic_row = None
+                result["topic"] = None
+                research = None
+                content = None
+                featured_media_id = None
 
-                # Step 2: Research (if not yet researched)
-                if topic_row["status"] == TopicStatus.SELECTED.value:
-                    research = self.research_service.research(topic_id)
-                    logger.info("Research complete: %d sources", len(research.sources))
-                else:
-                    research = ResearchResult(
-                        topic=topic_row["topic"],
-                        category=topic_row["category"],
-                        sources=[],
-                        key_facts=[],
-                        books=[],
+                # ------------------------------------------------------------------
+                # Branch 1: Product-focused article (WooCommerce catalogue)
+                # ------------------------------------------------------------------
+                if article_type == ArticleType.PRODUCT_FOCUSED.value:
+                    logger.info("Running product-focused article pipeline")
+                    wc_client = WooCommerceClient(settings)
+                    products = wc_client.get_published_products()
+
+                    selector = ProductSelector(settings)
+                    selection = selector.select_products(products)
+                    if not selection:
+                        logger.warning(
+                            "Not enough products for a product-focused article"
+                        )
+                        result["status"] = "failed"
+                        result["error"] = (
+                            "Not enough non-repeating WooCommerce products "
+                            "available for a product-focused article"
+                        )
+                        return result
+
+                    theme = selection["theme"]
+                    selected_products = selection["products"]
+                    result["topic"] = theme
+
+                    # Use the theme as the topic identifier for tracking
+                    topic_id = None
+                    topic_row = {"topic": theme, "category": "Books"}
+
+                    generator = ProductArticleGenerator(settings)
+                    content = generator.generate(theme, selected_products)
+
+                    result["product_ids"] = ",".join(
+                        str(p["id"]) for p in selected_products
                     )
 
-                # Step 3: Generate content (if not yet generated)
-                if topic_row["status"] in (
-                    TopicStatus.SELECTED.value,
-                    TopicStatus.RESEARCHED.value,
-                ):
-                    content = self.content_generator.generate(
-                        topic_row["topic"], topic_row["category"], research
-                    )
-                    update_topic_status(conn, topic_id, TopicStatus.GENERATED)
-                    logger.info("Content generated: %s", content.title)
+                # ------------------------------------------------------------------
+                # Branch 2: Informational article (existing pipeline)
+                # ------------------------------------------------------------------
                 else:
-                    # Content already generated — re-generate for simplicity
-                    content = self.content_generator.generate(
-                        topic_row["topic"], topic_row["category"], research
+                    # Step 1: Get or select a topic
+                    topic_row = get_pending_topic(conn)
+                    if not topic_row:
+                        logger.info("No pending topic — generating a new one")
+                        new_topic = self.topic_generator.select_topic()
+                        topic_row = {
+                            "id": new_topic.id,
+                            "topic": new_topic.topic,
+                            "category": new_topic.category,
+                            "status": new_topic.status.value,
+                        }
+                    else:
+                        topic_row = dict(topic_row)
+
+                    topic_id = topic_row["id"]
+                    result["topic"] = topic_row["topic"]
+                    logger.info(
+                        "Working on topic id=%s: %s", topic_id, topic_row["topic"]
                     )
-                    update_topic_status(conn, topic_id, TopicStatus.GENERATED)
-                    logger.info("Content regenerated: %s", content.title)
+
+                    # Step 2: Research (if not yet researched)
+                    if topic_row["status"] == TopicStatus.SELECTED.value:
+                        research = self.research_service.research(topic_id)
+                        logger.info(
+                            "Research complete: %d sources", len(research.sources)
+                        )
+                    else:
+                        research = ResearchResult(
+                            topic=topic_row["topic"],
+                            category=topic_row["category"],
+                            sources=[],
+                            key_facts=[],
+                            books=[],
+                        )
+
+                    # Step 3: Generate content (if not yet generated)
+                    if topic_row["status"] in (
+                        TopicStatus.SELECTED.value,
+                        TopicStatus.RESEARCHED.value,
+                    ):
+                        content = self.content_generator.generate(
+                            topic_row["topic"], topic_row["category"], research
+                        )
+                        update_topic_status(conn, topic_id, TopicStatus.GENERATED)
+                        logger.info("Content generated: %s", content.title)
+                    else:
+                        # Content already generated — re-generate for simplicity
+                        content = self.content_generator.generate(
+                            topic_row["topic"], topic_row["category"], research
+                        )
+                        update_topic_status(conn, topic_id, TopicStatus.GENERATED)
+                        logger.info("Content regenerated: %s", content.title)
 
                 # Step 4: Validate
                 validation = self.validator.validate(content)
@@ -114,6 +220,7 @@ class WorkflowOrchestrator:
                         meta_description=content.meta_description,
                         status=TopicStatus.FAILED,
                         error_message=issues,
+                        article_type=article_type,
                     )
                     result["status"] = "failed"
                     result["error"] = issues
@@ -148,7 +255,10 @@ class WorkflowOrchestrator:
                 # Duplicate guard: if a previous run already created a WordPress
                 # post for this topic (e.g. the cycle was retried), reuse the
                 # existing post instead of publishing a duplicate.
-                existing = get_post_record(conn, topic_id)
+                # Product-focused articles use product selection history instead.
+                existing = (
+                    get_post_record(conn, topic_id) if topic_id is not None else None
+                )
                 if (
                     existing
                     and existing.get("wordpress_post_id")
@@ -192,6 +302,8 @@ class WorkflowOrchestrator:
                     wordpress_post_id=wp_post.id,
                     status=db_status,
                     published_at=datetime.now(timezone.utc) if publish else None,
+                    article_type=article_type,
+                    product_ids=result.get("product_ids"),
                 )
 
                 result["status"] = "published"
@@ -252,6 +364,11 @@ class WorkflowOrchestrator:
                 )
             if section.content:
                 parts.append(f"<p>{section.content}</p>")
+            if section.product_link:
+                parts.append(
+                    f'<p><a href="{section.product_link}">'
+                    f'View "{section.heading}" on BookPlanet</a></p>'
+                )
             for sub in section.subheadings:
                 parts.append(f"<h3>{sub}</h3>")
 

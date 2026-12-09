@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     groq_model: str | None = None
     focus_keyword_meta_key: str = "rank_math_focus_keyword"
 
+    # WooCommerce credentials (read-only REST API key)
+    wc_consumer_key: str | None = None
+    wc_consumer_secret: str | None = None
+    wc_api_timeout: int = 30
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
