@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import logging
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlparse, urlunparse
 
@@ -19,6 +20,13 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from .config import Settings
+from .database import (
+    cache_woocommerce_products,
+    db_session,
+    get_cached_products,
+    get_last_woocommerce_sync,
+    update_last_woocommerce_sync,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -172,6 +180,48 @@ class WooCommerceClient:
         logger.info("Fetched %d published products from WooCommerce", len(products))
         return products
 
+    def sync_products(
+        self, modified_after: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Fetch products from WooCommerce, optionally filtered by modification date.
+
+        Returns a list of product dicts with normalized permalinks, ready for
+        caching in SQLite.
+        """
+        products: list[dict[str, Any]] = []
+        page = 1
+
+        while True:
+            params: dict[str, Any] = {
+                "status": "publish",
+                "stock_status": "instock",
+                "per_page": 100,
+                "page": page,
+            }
+            if modified_after:
+                params["modified_after"] = modified_after
+
+            data, headers = self._request("products", params=params)
+            if not data:
+                break
+
+            for item in data:
+                product = self._parse_product(item)
+                if product:
+                    products.append(product.model_dump())
+
+            total_pages = int(headers.get("X-WP-TotalPages", "1") or "1")
+            page += 1
+            if page > total_pages:
+                break
+
+        logger.info(
+            "Fetched %d products from WooCommerce (modified_after=%s)",
+            len(products),
+            modified_after or "none (full sync)",
+        )
+        return products
+
     def _parse_product(self, item: dict[str, Any]) -> WooCommerceProduct | None:
         """Parse a raw WooCommerce product into :class:`WooCommerceProduct`."""
         try:
@@ -196,7 +246,7 @@ class WooCommerceClient:
                     parsed.query,
                     parsed.fragment,
                 ))
-                logger.info(
+                logger.debug(
                     "Product id=%s slug=%s: permalink hostname %s -> %s",
                     product_id, slug, original_host, site.netloc,
                 )
@@ -261,3 +311,31 @@ class WooCommerceClient:
                 return meta.get("value") or None
 
         return None
+
+
+def sync_woocommerce_cache(settings: Settings) -> list[dict[str, Any]]:
+    """Sync WooCommerce products to the SQLite cache and return cached products.
+
+    On first run (no prior sync timestamp), fetches the entire catalogue.
+    On subsequent runs, fetches only products modified since the last sync.
+
+    All product permalinks are normalized to the configured ``WP_SITE_URL``
+    domain before being stored in the cache.
+    """
+    wc_client = WooCommerceClient(settings)
+
+    with db_session(settings) as conn:
+        last_sync = get_last_woocommerce_sync(conn)
+
+        if last_sync:
+            products = wc_client.sync_products(modified_after=last_sync)
+        else:
+            products = wc_client.sync_products()  # Full sync on first run
+
+        cache_woocommerce_products(conn, products)
+
+        update_last_woocommerce_sync(
+            conn, datetime.now(timezone.utc).isoformat()
+        )
+
+        return get_cached_products(conn)

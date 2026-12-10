@@ -36,7 +36,7 @@ from .content import ContentGenerator
 from .validator import SEOValidator
 from .image import ImageService
 from .wordpress import WordPressClient
-from .woocommerce import WooCommerceClient
+from .woocommerce import sync_woocommerce_cache
 
 logger = logging.getLogger(__name__)
 
@@ -118,11 +118,7 @@ class WorkflowOrchestrator:
                 # ------------------------------------------------------------------
                 if article_type == ArticleType.PRODUCT_FOCUSED.value:
                     logger.info("Running product-focused article pipeline")
-                    wc_client = WooCommerceClient(self.settings)
-                    products_raw = wc_client.get_published_products()
-                    # Convert pydantic models to dicts so downstream code can
-                    # access fields with dict-style lookup.
-                    products = [p.model_dump() for p in products_raw]
+                    products = sync_woocommerce_cache(self.settings)
 
                     selector = ProductSelector(self.settings)
                     selection = selector.select_products(products)
@@ -171,7 +167,7 @@ class WorkflowOrchestrator:
                         section.cover_image = product["image_url"]
                         logger.info(
                             "Matched section %r to product id=%s permalink=%s",
-                            section.heading, pid, product.permalink,
+                            section.heading, pid, product["permalink"],
                         )
 
                     # Validate all product URLs use the canonical domain before

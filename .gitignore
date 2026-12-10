@@ -10,3 +10,6 @@ __pycache__/
 
 # Scheduler logs
 logs/
+
+
+blog_automation.db

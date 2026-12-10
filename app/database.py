@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from contextlib import contextmanager
 from typing import Iterator
@@ -68,6 +69,23 @@ def init_db(settings: Settings) -> None:
                 blog_post_id INTEGER,
                 selected_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
+
+            CREATE TABLE IF NOT EXISTS woocommerce_products (
+                product_id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                permalink TEXT NOT NULL,
+                image_url TEXT,
+                description TEXT,
+                categories TEXT,
+                stock_status TEXT,
+                date_modified TEXT,
+                last_synced_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS sync_metadata (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
             """
         )
 
@@ -107,6 +125,93 @@ def record_product_selection(
             """,
             (p["id"], p["name"], article_type, blog_post_id),
         )
+
+
+# ------------------------------------------------------------------ WooCommerce cache
+
+
+def cache_woocommerce_products(
+    conn: sqlite3.Connection, products: list[dict]
+) -> None:
+    """Upsert products into the WooCommerce catalogue cache."""
+    for p in products:
+        categories_json = json.dumps(p.get("categories", []))
+        conn.execute(
+            """
+            INSERT INTO woocommerce_products
+                (product_id, name, permalink, image_url, description,
+                 categories, stock_status, date_modified, last_synced_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(product_id) DO UPDATE SET
+                name = excluded.name,
+                permalink = excluded.permalink,
+                image_url = excluded.image_url,
+                description = excluded.description,
+                categories = excluded.categories,
+                stock_status = excluded.stock_status,
+                date_modified = excluded.date_modified,
+                last_synced_at = CURRENT_TIMESTAMP
+            """,
+            (
+                p["id"],
+                p.get("name", ""),
+                p.get("permalink", ""),
+                p.get("image_url"),
+                p.get("description", ""),
+                categories_json,
+                p.get("stock_status", ""),
+                p.get("date_modified", ""),
+            ),
+        )
+
+
+def get_cached_products(conn: sqlite3.Connection) -> list[dict]:
+    """Return all cached published, in-stock products as dicts."""
+    rows = conn.execute(
+        """
+        SELECT product_id, name, permalink, image_url, description,
+               categories, stock_status, date_modified
+        FROM woocommerce_products
+        WHERE stock_status = 'instock'
+        """
+    ).fetchall()
+    products = []
+    for row in rows:
+        products.append(
+            {
+                "id": row["product_id"],
+                "name": row["name"],
+                "permalink": row["permalink"],
+                "image_url": row["image_url"],
+                "description": row["description"] or "",
+                "short_description": row["description"] or "",
+                "categories": row["categories"] or [],
+                "stock_status": row["stock_status"],
+                "date_modified": row["date_modified"],
+            }
+        )
+    return products
+
+
+def get_last_woocommerce_sync(conn: sqlite3.Connection) -> str | None:
+    """Return the last WooCommerce sync timestamp, or None if never synced."""
+    row = conn.execute(
+        "SELECT value FROM sync_metadata WHERE key = 'last_woocommerce_sync'"
+    ).fetchone()
+    return row["value"] if row else None
+
+
+def update_last_woocommerce_sync(
+    conn: sqlite3.Connection, timestamp: str
+) -> None:
+    """Update the last WooCommerce sync timestamp."""
+    conn.execute(
+        """
+        INSERT INTO sync_metadata (key, value) VALUES ('last_woocommerce_sync', ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+        """,
+        (timestamp,),
+    )
 
 
 def get_topic(conn: sqlite3.Connection, topic_id: int) -> dict | None:
