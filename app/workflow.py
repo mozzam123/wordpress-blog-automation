@@ -167,8 +167,8 @@ class WorkflowOrchestrator:
                             )
                             return result
                         product = product_map[pid]
-                        section.product_link = product.permalink
-                        section.cover_image = product.image_url
+                        section.product_link = product["permalink"]
+                        section.cover_image = product["image_url"]
                         logger.info(
                             "Matched section %r to product id=%s permalink=%s",
                             section.heading, pid, product.permalink,
@@ -176,7 +176,7 @@ class WorkflowOrchestrator:
 
                     # Validate all product URLs use the canonical domain before
                     # publishing. Reject unexpected domains and non-HTTPS links.
-                    site_host = urlparse(settings.site_url).netloc
+                    site_host = urlparse(self.settings.site_url).netloc
                     url_issues = []
                     for section in content.sections:
                         if section.product_link:
