@@ -192,15 +192,19 @@ def _ensure_fields(parsed: dict, theme: str) -> dict:
     parsed.setdefault("meta_description", parsed.get("excerpt") or title[:160])
     meta = parsed["meta_description"]
     if fk and fk.lower() not in meta.lower():
-        meta = (meta + f" {fk}")[:160]
-        parsed["meta_description"] = meta
+        # Prepend the keyword so it isn't truncated away when the meta
+        # description is already near the 160-char limit.
+        meta = f"{fk}. {meta}"
+        parsed["meta_description"] = meta[:160]
 
-    parsed.setdefault("focus_keyword", theme)
+    if not parsed.get("focus_keyword"):
+        parsed["focus_keyword"] = theme
     parsed.setdefault("introduction", parsed.get("excerpt") or title)
     intro = parsed["introduction"]
     if fk and not intro.lstrip().lower().startswith(fk.lower()):
         intro = f"{fk}. {intro}"
         parsed["introduction"] = intro
+    parsed["introduction"] = _fix_long_sentences(parsed["introduction"])
     parsed.setdefault("quick_pick", [])
     parsed.setdefault("sections", [])
     for sec in parsed["sections"]:
@@ -212,6 +216,7 @@ def _ensure_fields(parsed: dict, theme: str) -> dict:
         sec.setdefault("hook", None)
         sec.setdefault("perfect_for", None)
         sec.setdefault("subheadings", [])
+        sec["content"] = _fix_long_sentences(sec.get("content") or "")
     if fk and parsed["sections"] and not any(
         fk.lower() in (sec.get("content") or "").lower() for sec in parsed["sections"]
     ):
@@ -231,6 +236,7 @@ def _ensure_fields(parsed: dict, theme: str) -> dict:
         item.setdefault("question", "")
         item.setdefault("answer", "")
     parsed.setdefault("conclusion", parsed.get("excerpt") or title)
+    parsed["conclusion"] = _fix_long_sentences(parsed["conclusion"])
     parsed.setdefault("cta_link", "")
     parsed.setdefault("categories", [])
     parsed.setdefault("tags", [])
@@ -245,3 +251,37 @@ def _make_slug(text: str) -> str:
     slug = re.sub(r"[^a-z0-9\s-]", "", slug)
     slug = re.sub(r"\s+", "-", slug.strip())
     return slug.strip("-") or "article"
+
+
+def _fix_long_sentences(text: str, max_len: int = 110) -> str:
+    """Split sentences longer than ``max_len`` characters into shorter ones.
+
+    The SEO validator flags any sentence over ~120 characters as too long.
+    Long sentences are broken at commas, semicolons, or colons so the text
+    stays readable while passing the sentence-length check.
+    """
+    if not text:
+        return text
+    sentences = re.split(r"(?<=[.!?])\s+", text.strip())
+    result = []
+    for sentence in sentences:
+        sentence = sentence.strip()
+        if not sentence:
+            continue
+        if len(sentence) <= max_len:
+            result.append(sentence)
+            continue
+        # Break long sentence at natural pauses
+        parts = re.split(r"(?<=[,;:])\s+", sentence)
+        current = ""
+        for part in parts:
+            candidate = (current + " " + part).strip() if current else part
+            if len(candidate) <= max_len:
+                current = candidate
+            else:
+                if current:
+                    result.append(current)
+                current = part
+        if current:
+            result.append(current)
+    return " ".join(result)

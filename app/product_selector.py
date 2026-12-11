@@ -198,6 +198,7 @@ No markdown, no extra text."""
             "igcse", "cambridge", "gcse", "a-level", "alevel", "thesis", "dissertation",
             "scholar", "pedagogy", "classroom", "lesson plan", "student book", "teacher",
             "baccalaureate", "ib diploma", "international baccalaureate",
+            "cbse", "myp", "ib hl", "social studies",
         )
         return any(kw in text for kw in edu_keywords)
 
