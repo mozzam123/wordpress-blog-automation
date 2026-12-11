@@ -170,6 +170,43 @@ class WorkflowOrchestrator:
                             section.heading, pid, product["permalink"],
                         )
 
+                    # Validate that each section's content actually references
+                    # its matched WooCommerce product — prevents the LLM from
+                    # generating generic content that doesn't match the
+                    # selected books.
+                    for section in content.sections:
+                        pid = section.product_id
+                        product = product_map[pid]
+                        product_name = (product.get("name") or "").lower()
+                        product_author = (product.get("author") or "").lower()
+                        content_text = (section.content or "").lower()
+                        heading_text = (section.heading or "").lower()
+
+                        content_refers = (
+                            product_name in content_text
+                            or (product_author and product_author in content_text)
+                            or any(
+                                w in content_text
+                                for w in product_name.split()
+                                if len(w) > 3
+                            )
+                        )
+                        heading_refers = any(
+                            w in heading_text for w in product_name.split() if len(w) > 3
+                        )
+
+                        if not content_refers and not heading_refers:
+                            logger.error(
+                                "Section %r does not reference product id=%s (%s) in heading or content",
+                                section.heading, pid, product.get("name", ""),
+                            )
+                            result["status"] = "failed"
+                            result["error"] = (
+                                f"Section '{section.heading}' does not reference "
+                                f"its matched product '{product.get('name', '')}'"
+                            )
+                            return result
+
                     # Validate all product URLs use the canonical domain before
                     # publishing. Reject unexpected domains and non-HTTPS links.
                     site_host = urlparse(self.settings.site_url).netloc

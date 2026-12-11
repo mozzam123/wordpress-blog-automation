@@ -61,14 +61,14 @@ Return ONLY a valid JSON object with these exact keys:
 - focus_keyword: primary SEO keyword
 - introduction: 80-120 words
 - quick_pick: array of 3-5 short strings for a "top picks at a glance" summary
-- sections: array of 5 objects, one per book, each with:
-  - heading: H2 like "1. Title by Author"
-  - hook: 2-3 sentence hook with no spoilers
+- sections: array of exactly 5 objects, ONE PER BOOK in the same order as the selected books above. Each section MUST be about the corresponding product:
+  - heading: H2 like "1. Title by Author" — must include the actual book title and author name from the product data
+  - hook: 2-3 sentence hook with no spoilers, based on the product description
   - perfect_for: "Perfect for readers who like..." phrasing
   - genre: genre name
-  - content: main body text for this section
-  - product_id: the WooCommerce product ID this section is about (integer)
-  - author: book author
+  - content: main body text for this section — write about THIS specific book only, using its actual name, author, and description. Do not invent reviews, ratings, awards, or plot details.
+  - product_id: the WooCommerce product ID this section is about (integer) — must match the product_id from the selected books above
+  - author: book author — must match the author from the product data
 - faq: array of 3-5 objects, each with "question" and "answer"
 - conclusion: short recap paragraph encouraging readers to explore the books
 - categories: array of category names (include "Books")
@@ -76,12 +76,13 @@ Return ONLY a valid JSON object with these exact keys:
 - excerpt: short excerpt under 55 words
 - sources: array of relevant reference URLs (not product page URLs)
 
-Write genuine reading recommendations, not just advertisements. Do not invent reviews,
-ratings, awards, or plot details. Use available product data as the source of truth.
-Do not generate product page URLs, CTA links, or cover image URLs — those will be
-matched to the actual WooCommerce products by product ID. Do not claim a book is
-discounted or at a particular price unless the product data
-confirms it."""
+CRITICAL RULES:
+1. Write genuine reading recommendations, not advertisements.
+2. Do not invent reviews, ratings, awards, or plot details — use available product data as the source of truth.
+3. Each section's product_id MUST match one of the selected books above.
+4. Each section's heading MUST include the actual book title and author.
+5. Do not generate product page URLs, CTA links, or cover image URLs — those will be matched to the actual WooCommerce products by product ID.
+6. Do not claim a book is discounted or at a particular price unless the product data confirms it."""
 
         headers = {
             "Authorization": f"Bearer {self.api_key}",
@@ -96,7 +97,7 @@ confirms it."""
                 },
                 {"role": "user", "content": prompt},
             ],
-            "temperature": 0.7,
+            "temperature": 0.2,
             "max_tokens": 4000,
         }
 

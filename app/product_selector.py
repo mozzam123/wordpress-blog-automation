@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import logging
-import random
 from typing import Any
 
 import requests
@@ -46,42 +45,37 @@ class ProductSelector:
             )
             return None
 
-        # Identify a theme if none was provided
+        # Exclude products already featured in previous articles
+        featured_ids = self._get_featured_product_ids()
+        available = [p for p in products if p["id"] not in featured_ids]
+
+        # Exclude educational books BEFORE theme identification so the LLM
+        # cannot choose an educational theme from educational products.
+        available = [p for p in available if not self._is_educational(p)]
+
+        if len(available) < 5:
+            logger.warning(
+                "Only %d non-repeating, non-educational products available — skipping product-focused article",
+                len(available),
+            )
+            return None
+
+        # Identify a theme if none was provided (now only from non-educational books)
         if not theme:
-            theme = self._identify_theme(products)
+            theme = self._identify_theme(available)
             if not theme:
                 logger.warning(
                     "Could not identify a product theme — skipping product-focused article"
                 )
                 return None
 
-        # Exclude products already featured in previous articles
-        featured_ids = self._get_featured_product_ids()
-        available = [p for p in products if p["id"] not in featured_ids]
-
-        # Exclude educational / academic / curriculum books — keep only
-        # non-educational (fiction, leisure, hobby, general interest) titles.
-        available = [p for p in available if not self._is_educational(p)]
-
-        if len(available) < 5:
-            logger.warning(
-                "Only %d non-repeating products available — skipping product-focused article",
-                len(available),
-            )
-            return None
-
         # Select five products matching the theme
         selected = self._select_by_theme(available, theme)
         if len(selected) < 5:
-            # Fallback: pick any five non-repeating products
-            used_ids = {p["id"] for p in selected}
-            remaining = [p for p in available if p["id"] not in used_ids]
-            needed = 5 - len(selected)
-            selected.extend(random.sample(remaining, min(needed, len(remaining))))
-
-        if len(selected) < 5:
             logger.warning(
-                "Could not select five products — skipping product-focused article"
+                "Only %d products match theme '%s' — skipping product-focused article",
+                len(selected),
+                theme,
             )
             return None
 
@@ -136,7 +130,7 @@ No markdown, no extra text."""
                 },
                 {"role": "user", "content": prompt},
             ],
-            "temperature": 0.7,
+            "temperature": 0.2,
             "max_tokens": 500,
         }
 
@@ -175,23 +169,34 @@ No markdown, no extra text."""
     def _select_by_theme(
         self, products: list[dict], theme: str
     ) -> list[dict]:
-        """Score products by theme keyword match and return the top matches."""
+        """Score products by theme keyword match and return the top matches.
+
+        Only products with at least one theme keyword in their name,
+        categories, or description are returned — unrelated books are
+        rejected rather than falling back to random selection.
+        """
         theme_words = set(theme.lower().split())
         scored = []
         for p in products:
-            text = f"{p.get('name', '')} {' '.join(p.get('categories', []))}".lower()
+            text = (
+                f"{p.get('name', '')} {' '.join(p.get('categories', []))} "
+                f"{p.get('description', '')}"
+            ).lower()
             score = sum(1 for w in theme_words if w in text)
             scored.append((score, p))
 
         scored.sort(key=lambda x: x[0], reverse=True)
-        top = [p for _, p in scored[:5]]
+        top = [p for score, p in scored if score > 0][:5]
         return top
 
     @staticmethod
     def _is_educational(product: dict) -> bool:
         """Return True if a product looks like an educational / academic /
         curriculum book that should be excluded from non-educational articles."""
-        text = f"{product.get('name', '')} {' '.join(product.get('categories', []))}".lower()
+        text = (
+            f"{product.get('name', '')} {' '.join(product.get('categories', []))} "
+            f"{product.get('description', '')}"
+        ).lower()
         edu_keywords = (
             "textbook", "curriculum", "academic", "educational", "exam", "revision",
             "study guide", "course", "syllabus", "workbook", "reading tree", "oxford reading",

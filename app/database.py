@@ -177,6 +177,11 @@ def get_cached_products(conn: sqlite3.Connection) -> list[dict]:
     ).fetchall()
     products = []
     for row in rows:
+        categories_raw = row["categories"] or "[]"
+        try:
+            categories = json.loads(categories_raw)
+        except (json.JSONDecodeError, TypeError):
+            categories = []
         products.append(
             {
                 "id": row["product_id"],
@@ -185,7 +190,7 @@ def get_cached_products(conn: sqlite3.Connection) -> list[dict]:
                 "image_url": row["image_url"],
                 "description": row["description"] or "",
                 "short_description": row["description"] or "",
-                "categories": row["categories"] or [],
+                "categories": categories if isinstance(categories, list) else [],
                 "stock_status": row["stock_status"],
                 "date_modified": row["date_modified"],
             }
