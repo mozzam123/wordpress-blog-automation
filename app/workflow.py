@@ -14,6 +14,7 @@ from .config import Settings
 from .database import (
     create_post_record,
     db_session,
+    init_db,
     get_pending_topic,
     get_post_record,
     get_topic,
@@ -46,6 +47,9 @@ class WorkflowOrchestrator:
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
+        # Create the SQLite database and any missing tables on a fresh runner.
+        # This is required because GitHub Actions runners start from a clean checkout.
+        init_db(settings)
         self.wp_client = WordPressClient(settings)
         self.topic_generator = TopicGenerator(settings)
         self.search_provider = DuckDuckGoSearchProvider()
