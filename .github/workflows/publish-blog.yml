@@ -1,0 +1,139 @@
+name: Publish BookPlanet blog
+
+on:
+  schedule:
+    # Every Sunday at 10:00 IST (04:30 UTC)
+    - cron: "30 4 * * 0"
+  workflow_dispatch:
+    inputs:
+      article_type:
+        description: "Choose the type of article for this manual run"
+        required: true
+        type: choice
+        default: informational
+        options:
+          - informational
+          - product_focused
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bookplanet-blog-publishing
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      WP_SITE_URL: ${{ secrets.WP_SITE_URL }}
+      WP_USERNAME: ${{ secrets.WP_USERNAME }}
+      WP_APP_PASSWORD: ${{ secrets.WP_APP_PASSWORD }}
+      WP_GROQ_API_KEY: ${{ secrets.WP_GROQ_API_KEY }}
+      WP_GROQ_MODEL: ${{ vars.WP_GROQ_MODEL || 'openai/gpt-oss-20b' }}
+      WP_DEFAULT_POST_STATUS: draft
+      WP_WC_CONSUMER_KEY: ${{ secrets.WP_WC_CONSUMER_KEY }}
+      WP_WC_CONSUMER_SECRET: ${{ secrets.WP_WC_CONSUMER_SECRET }}
+      WP_WC_API_TIMEOUT: ${{ vars.WP_WC_API_TIMEOUT || '30' }}
+      ARTICLE_TYPE: ${{ inputs.article_type }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt
+
+      - name: Validate required configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in WP_SITE_URL WP_USERNAME WP_APP_PASSWORD WP_GROQ_API_KEY WP_WC_CONSUMER_KEY WP_WC_CONSUMER_SECRET; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Required GitHub secret/environment variable $name is empty."
+              exit 1
+            fi
+          done
+          if [[ "$WP_SITE_URL" != "https://bookplanet.in" ]]; then
+            echo "::error::WP_SITE_URL must be exactly https://bookplanet.in"
+            exit 1
+          fi
+          echo "Configuration validation passed for BookPlanet."
+
+      - name: Create environment file
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+
+          names = (
+              "WP_SITE_URL",
+              "WP_USERNAME",
+              "WP_APP_PASSWORD",
+              "WP_GROQ_API_KEY",
+              "WP_GROQ_MODEL",
+              "WP_DEFAULT_POST_STATUS",
+              "WP_WC_CONSUMER_KEY",
+              "WP_WC_CONSUMER_SECRET",
+              "WP_WC_API_TIMEOUT",
+          )
+          lines = []
+          for name in names:
+              value = os.environ.get(name, "")
+              lines.append(f"{name}={value}")
+          Path(".env").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+
+      - name: Run scheduled cycle (publish live)
+        if: github.event_name == 'schedule'
+        run: ./run_scheduled.sh --publish
+
+      - name: Run manual cycle (create draft)
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$ARTICLE_TYPE" == "product_focused" ]]; then
+            ./run_scheduled.sh --article-type product_focused
+          else
+            ./run_scheduled.sh --article-type informational
+          fi
+
+      - name: Persist database
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f blog_automation.db ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add -f blog_automation.db
+            if ! git diff --cached --quiet; then
+              git commit -m "chore: persist BookPlanet blog automation database"
+              git push
+            else
+              echo "Database has no changes to persist."
+            fi
+          else
+            echo "No database file was created; nothing to persist."
+          fi
+
+      - name: Upload automation logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bookplanet-automation-logs
+          path: logs/
+          if-no-files-found: warn
+          retention-days: 7
