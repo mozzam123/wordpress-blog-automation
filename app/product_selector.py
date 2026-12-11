@@ -59,6 +59,10 @@ class ProductSelector:
         featured_ids = self._get_featured_product_ids()
         available = [p for p in products if p["id"] not in featured_ids]
 
+        # Exclude educational / academic / curriculum books — keep only
+        # non-educational (fiction, leisure, hobby, general interest) titles.
+        available = [p for p in available if not self._is_educational(p)]
+
         if len(available) < 5:
             logger.warning(
                 "Only %d non-repeating products available — skipping product-focused article",
@@ -107,6 +111,8 @@ class ProductSelector:
         )
 
         prompt = f"""Given this catalogue of books, identify a theme that groups at least 5 books together for a blog article.
+
+Focus strictly on NON-EDUCATIONAL books — fiction, memoirs, hobby, self-help, leisure reading, and general interest titles. Exclude educational, academic, curriculum, textbook, exam-prep, and school/college course books entirely.
 
 Products:
 {product_summaries}
@@ -180,6 +186,20 @@ No markdown, no extra text."""
         scored.sort(key=lambda x: x[0], reverse=True)
         top = [p for _, p in scored[:5]]
         return top
+
+    @staticmethod
+    def _is_educational(product: dict) -> bool:
+        """Return True if a product looks like an educational / academic /
+        curriculum book that should be excluded from non-educational articles."""
+        text = f"{product.get('name', '')} {' '.join(product.get('categories', []))}".lower()
+        edu_keywords = (
+            "textbook", "curriculum", "academic", "educational", "exam", "revision",
+            "study guide", "course", "syllabus", "workbook", "reading tree", "oxford reading",
+            "igcse", "cambridge", "gcse", "a-level", "alevel", "thesis", "dissertation",
+            "scholar", "pedagogy", "classroom", "lesson plan", "student book", "teacher",
+            "baccalaureate", "ib diploma", "international baccalaureate",
+        )
+        return any(kw in text for kw in edu_keywords)
 
     # -------------------------------------------------------- database helpers
 

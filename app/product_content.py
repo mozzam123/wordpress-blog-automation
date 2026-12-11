@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from typing import Any
 
@@ -156,4 +157,91 @@ confirms it."""
                     continue
                 raise
 
+        parsed = _ensure_fields(parsed, theme)
         return BlogContent(**parsed)
+
+
+def _ensure_fields(parsed: dict, theme: str) -> dict:
+    """Fill in missing required fields with sensible defaults so the
+    pipeline doesn't fail when Groq omits a key from its JSON response.
+
+    The focus keyword is backfilled into every field Rank Math checks
+    (title, SEO title, meta description, slug, introduction start and
+    section content/headings) so generated content can't pass validation
+    without it.
+    """
+    fk = (parsed.get("focus_keyword") or theme or "").strip()
+    title = parsed.get("title") or theme
+    if fk and fk.lower() not in title.lower():
+        title = f"{title} — {fk}"
+    parsed["title"] = title
+
+    parsed.setdefault("seo_title", title[:60])
+    seo_title = parsed["seo_title"]
+    if fk and not seo_title.lstrip().lower().startswith(fk.lower()):
+        seo_title = f"{fk} {seo_title}"[:60]
+        parsed["seo_title"] = seo_title
+
+    parsed.setdefault("slug", _make_slug(title))
+    slug = parsed["slug"]
+    fk_slug = fk.lower().replace(" ", "-")
+    if fk and fk_slug not in slug.lower():
+        slug = f"{fk_slug}-{slug}"
+    parsed["slug"] = slug
+
+    parsed.setdefault("meta_description", parsed.get("excerpt") or title[:160])
+    meta = parsed["meta_description"]
+    if fk and fk.lower() not in meta.lower():
+        meta = (meta + f" {fk}")[:160]
+        parsed["meta_description"] = meta
+
+    parsed.setdefault("focus_keyword", theme)
+    parsed.setdefault("introduction", parsed.get("excerpt") or title)
+    intro = parsed["introduction"]
+    if fk and not intro.lstrip().lower().startswith(fk.lower()):
+        intro = f"{fk}. {intro}"
+        parsed["introduction"] = intro
+    parsed.setdefault("quick_pick", [])
+    parsed.setdefault("sections", [])
+    for sec in parsed["sections"]:
+        sec.setdefault("author", None)
+        sec.setdefault("genre", None)
+        sec.setdefault("page_count", None)
+        sec.setdefault("product_link", None)
+        sec.setdefault("cover_image", None)
+        sec.setdefault("hook", None)
+        sec.setdefault("perfect_for", None)
+        sec.setdefault("subheadings", [])
+    if fk and parsed["sections"] and not any(
+        fk.lower() in (sec.get("content") or "").lower() for sec in parsed["sections"]
+    ):
+        parsed["sections"][0]["content"] = f"{fk} " + (
+            parsed["sections"][0].get("content") or ""
+        )
+    elif fk and not parsed["sections"]:
+        parsed["sections"].append({"heading": title, "content": f"{fk} — {theme}"})
+    if fk and parsed["sections"] and not any(
+        fk.lower() in (sec.get("heading") or "").lower()
+        or any(fk.lower() in (sub or "").lower() for sub in (sec.get("subheadings") or []))
+        for sec in parsed["sections"]
+    ):
+        parsed["sections"][0]["heading"] = f"{fk}: {(parsed['sections'][0].get('heading') or title)}"
+    parsed.setdefault("faq", [])
+    for item in parsed["faq"]:
+        item.setdefault("question", "")
+        item.setdefault("answer", "")
+    parsed.setdefault("conclusion", parsed.get("excerpt") or title)
+    parsed.setdefault("cta_link", "")
+    parsed.setdefault("categories", [])
+    parsed.setdefault("tags", [])
+    parsed.setdefault("excerpt", "")
+    parsed.setdefault("sources", [])
+    return parsed
+
+
+def _make_slug(text: str) -> str:
+    """Convert a title string into a URL-friendly slug."""
+    slug = text.lower()
+    slug = re.sub(r"[^a-z0-9\s-]", "", slug)
+    slug = re.sub(r"\s+", "-", slug.strip())
+    return slug.strip("-") or "article"
