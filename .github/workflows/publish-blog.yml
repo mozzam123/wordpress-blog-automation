@@ -2,8 +2,8 @@ name: Publish BookPlanet blog
 
 on:
   schedule:
-    # Every day at 10:07 IST (04:37 UTC). Offset from the top of the hour to reduce peak-load scheduling delays.
-    - cron: "37 4 * * *"
+    # Every 3 days at 10:07 IST (04:37 UTC), on days 1, 4, 7, ... of each month.
+    - cron: "37 4 */3 * *"
   workflow_dispatch:
     inputs:
       article_type:
